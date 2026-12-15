@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>离线 TOTP 2FA 验证码生成器</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-hover: #263449;
+      --border: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Microsoft YaHei", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 24px 16px 48px;
+    }
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      letter-spacing: 0.3px;
+    }
+    .badge {
+      font-size: 0.78rem;
+      color: var(--ok);
+      background: rgba(34, 197, 94, 0.12);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+      padding: 4px 10px;
+      border-radius: 999px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    input[type="text"], select, textarea {
+      width: 100%;
+      background: #0b1220;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      outline: none;
+    }
+    input[type="text"]:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+    }
+    .row {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .code-box {
+      margin-top: 16px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+      cursor: pointer;
+      transition: border-color 0.15s;
+    }
+    .code-box:hover {
+      border-color: var(--accent);
+    }
+    .code-value {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 2.4rem;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      color: var(--accent);
+      user-select: all;
+    }
+    .timer-wrap {
+      text-align: right;
+      min-width: 120px;
+    }
+    .timer-text {
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .progress-bg {
+      width: 100%;
+      height: 6px;
+      background: #1e293b;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-bar {
+      height: 100%;
+      background: var(--accent);
+      transition: width 0.25s linear, background-color 0.25s;
+    }
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: 8px;
+    }
+    .error {
+      color: var(--danger);
+      font-size: 0.85rem;
+      margin-top: 8px;
+    }
+    .toolbar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+      align-items: center;
+      margin-top: 10px;
+    }
+    button, .file-btn {
+      background: var(--accent);
+      color: #082f49;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button:hover, .file-btn:hover { background: var(--accent-hover); }
+    button.secondary {
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.secondary:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+    input[type="file"] { display: none; }
+    .account-list {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .account-item {
+      background: #0b1220;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .account-item:hover {
+      border-color: var(--accent);
+      background: #121c30;
+    }
+    .acc-label {
+      font-weight: 600;
+      font-size: 0.95rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .acc-issuer {
+      font-size: 0.8rem;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-bottom: 8px;
+    }
+    .acc-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      color: var(--accent);
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: var(--ok);
+      border: 1px solid rgba(34, 197, 94, 0.5);
+      padding: 8px 16px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.2s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>离线 TOTP 2FA 验证码生成器</h1>
+      <span class="badge">100% 本地离线计算 · 零网络请求</span>
+    </header>
+
+    <!-- Single Secret Card -->
+    <div class="card">
+      <label for="secretInput">输入 Base32 密钥 / otpauth:// 链接 / 2fa.show 链接</label>
+      <input id="secretInput" type="text" placeholder="例如：ZKGNANHAHTSIXJL6YOSZSFKRIFZ2PJRO 或 otpauth://totp/..." autocomplete="off" spellcheck="false" />
+
+      <div class="row">
+        <div>
+          <label for="algSelect">哈希算法</label>
+          <select id="algSelect">
+            <option value="SHA-1" selected>SHA-1 (默认)</option>
+            <option value="SHA-256">SHA-256</option>
+            <option value="SHA-512">SHA-512</option>
+          </select>
+        </div>
+        <div>
+          <label for="digitsSelect">验证码位数</label>
+          <select id="digitsSelect">
+            <option value="6" selected>6 位 (默认)</option>
+            <option value="8">8 位</option>
+          </select>
+        </div>
+        <div>
+          <label for="periodInput">刷新周期 (秒)</label>
+          <input id="periodInput" type="text" value="30" />
+        </div>
+      </div>
+
+      <div id="singleError" class="error"></div>
+
+      <div id="codeBox" class="code-box" title="点击复制验证码">
+        <div>
+          <div id="singleTitle" class="hint" style="margin-top:0;margin-bottom:4px;">等待输入密钥</div>
+          <div id="codeValue" class="code-value">------</div>
+        </div>
+        <div class="timer-wrap">
+          <div id="timerText" class="timer-text">剩余 -- 秒</div>
+          <div class="progress-bg">
+            <div id="progressBar" class="progress-bar" style="width:0%"></div>
+          </div>
+        </div>
+      </div>
+      <div class="hint">提示：点击验证码即可复制。也支持在浏览器地址栏后加 <code>#密钥</code> 直接打开（<code>#</code> 后的内容永远不会发送到网络）。</div>
+    </div>
+
+    <!-- Batch Import Card -->
+    <div class="card">
+      <label>批量模式：导入本地 <code>本地 2FA 明文备份 (.txt)</code> 或粘贴多条 <code>otpauth://</code> 链接（仅在当前页面内存中解析，不保存不上传）</label>
+      <div class="toolbar">
+        <label class="file-btn" for="fileInput">选择 本地 2FA 明文备份 (.txt)</label>
+        <input id="fileInput" type="file" accept=".txt,.json" />
+        <button id="clearBatchBtn" class="secondary" type="button">清空列表</button>
+        <span id="batchCount" class="hint" style="margin:0;"></span>
+      </div>
+      <div id="accountList" class="account-list"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast">已复制到剪贴板</div>
+
+  <script>
+    // --- RFC 4648 Base32 Decoder ---
+    function base32ToBytes(input) {
+      const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+      const cleaned = input.toUpperCase().replace(/[^A-Z2-7]/g, '');
+      if (!cleaned) throw new Error('密钥为空或包含无效的 Base32 字符');
+      let bits = 0;
+      let value = 0;
+      const out = [];
+      for (let i = 0; i < cleaned.length; i++) {
+        const idx = alphabet.indexOf(cleaned[i]);
+        if (idx === -1) throw new Error('无效的 Base32 字符: ' + cleaned[i]);
+        value = (value << 5) | idx;
+        bits += 5;
+        if (bits >= 8) {
+          bits -= 8;
+          out.push((value >>> bits) & 0xff);
+        }
+      }
+      return new Uint8Array(out);
+    }
+
+    // --- Pure JS SHA-1 & HMAC-SHA1 fallback (in case crypto.subtle is unavailable) ---
+    function sha1(bytes) {
+      const len = bytes.length;
+      const bitLen = len * 8;
+      const totalLen = Math.ceil((len + 9) / 64) * 64;
+      const padded = new Uint8Array(totalLen);
+      padded.set(bytes);
+      padded[len] = 0x80;
+      const dv = new DataView(padded.buffer);
+      dv.setUint32(totalLen - 8, Math.floor(bitLen / 0x100000000), false);
+      dv.setUint32(totalLen - 4, bitLen >>> 0, false);
+
+      let h0 = 0x67452301, h1 = 0xEFCDAB89, h2 = 0x98BADCFE, h3 = 0x10325476, h4 = 0xC3D2E1F0;
+      const w = new Uint32Array(80);
+      for (let offset = 0; offset < totalLen; offset += 64) {
+        for (let i = 0; i < 16; i++) w[i] = dv.getUint32(offset + i * 4, false);
+        for (let i = 16; i < 80; i++) {
+          const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16];
+          w[i] = (x << 1) | (x >>> 31);
+        }
+        let a = h0, b = h1, c = h2, d = h3, e = h4;
+        for (let i = 0; i < 80; i++) {
+          let f, k;
+          if (i < 20) { f = (b & c) | ((~b) & d); k = 0x5A827999; }
+          else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+          else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+          else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+          const temp = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) >>> 0;
+          e = d; d = c; c = ((b << 30) | (b >>> 2)) >>> 0; b = a; a = temp;
+        }
+        h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0;
+        h3 = (h3 + d) >>> 0; h4 = (h4 + e) >>> 0;
+      }
+      const res = new Uint8Array(20);
+      const rdv = new DataView(res.buffer);
+      rdv.setUint32(0, h0, false); rdv.setUint32(4, h1, false);
+      rdv.setUint32(8, h2, false); rdv.setUint32(12, h3, false);
+      rdv.setUint32(16, h4, false);
+      return res;
+    }
+
+    function hmacSha1Fallback(keyBytes, msgBytes) {
+      const blockSize = 64;
+      let key = keyBytes.length > blockSize ? sha1(keyBytes) : keyBytes;
+      const paddedKey = new Uint8Array(blockSize);
+      paddedKey.set(key);
+      const oKey = new Uint8Array(blockSize);
+      const iKey = new Uint8Array(blockSize);
+      for (let i = 0; i < blockSize; i++) {
+        oKey[i] = paddedKey[i] ^ 0x5c;
+        iKey[i] = paddedKey[i] ^ 0x36;
+      }
+      const inner = new Uint8Array(blockSize + msgBytes.length);
+      inner.set(iKey);
+      inner.set(msgBytes, blockSize);
+      const innerHash = sha1(inner);
+      const outer = new Uint8Array(blockSize + innerHash.length);
+      outer.set(oKey);
+      outer.set(innerHash, blockSize);
+      return sha1(outer);
+    }
+
+    // --- RFC 6238 TOTP ---
+    async function generateTOTP(secretB32, { algorithm = 'SHA-1', digits = 6, period = 30 } = {}) {
+      const keyBytes = base32ToBytes(secretB32);
+      const epochSec = Math.floor(Date.now() / 1000);
+      const counter = Math.floor(epochSec / period);
+
+      // 8-byte big-endian counter
+      const counterBytes = new Uint8Array(8);
+      const dv = new DataView(counterBytes.buffer);
+      dv.setUint32(0, Math.floor(counter / 0x100000000), false);
+      dv.setUint32(4, counter >>> 0, false);
+
+      let hmacBytes;
+      if (window.crypto && window.crypto.subtle) {
+        const cryptoKey = await crypto.subtle.importKey(
+          'raw', keyBytes, { name: 'HMAC', hash: { name: algorithm } }, false, ['sign']
+        );
+        const sig = await crypto.subtle.sign('HMAC', cryptoKey, counterBytes);
+        hmacBytes = new Uint8Array(sig);
+      } else if (algorithm === 'SHA-1') {
+        hmacBytes = hmacSha1Fallback(keyBytes, counterBytes);
+      } else {
+        throw new Error('当前浏览器环境不支持 Web Crypto API，仅支持 SHA-1 回退模式');
+      }
+
+      // Dynamic truncation (RFC 4226)
+      const offset = hmacBytes[hmacBytes.length - 1] & 0x0f;
+      const binary =
+        ((hmacBytes[offset] & 0x7f) << 24) |
+        ((hmacBytes[offset + 1] & 0xff) << 16) |
+        ((hmacBytes[offset + 2] & 0xff) << 8) |
+        (hmacBytes[offset + 3] & 0xff);
+
+      const otp = (binary % Math.pow(10, digits)).toString().padStart(digits, '0');
+      const remaining = period - (epochSec % period);
+      return { otp, remaining, period };
+    }
+
+    // --- Parse user input (Base32, otpauth://, or https://2fa.show/2fa/...) ---
+    function parseInput(raw) {
+      const s = raw.trim();
+      if (!s) return null;
+      if (s.toLowerCase().startsWith('otpauth://')) {
+        const url = new URL(s);
+        const secret = url.searchParams.get('secret') || '';
+        const digits = parseInt(url.searchParams.get('digits') || '6', 10);
+        const period = parseInt(url.searchParams.get('period') || '30', 10);
+        const algRaw = (url.searchParams.get('algorithm') || 'SHA1').toUpperCase();
+        const algorithm = algRaw === 'SHA256' ? 'SHA-256' : algRaw === 'SHA512' ? 'SHA-512' : 'SHA-1';
+        const label = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+        return { secret, digits, period, algorithm, label };
+      }
+      const match2faShow = s.match(/2fa\.show\/2fa\/([A-Za-z2-7=]+)/i);
+      if (match2faShow) {
+        return { secret: match2faShow[1] };
+      }
+      return { secret: s };
+    }
+
+    // --- UI Logic ---
+    const secretInput = document.getElementById('secretInput');
+    const algSelect = document.getElementById('algSelect');
+    const digitsSelect = document.getElementById('digitsSelect');
+    const periodInput = document.getElementById('periodInput');
+    const singleError = document.getElementById('singleError');
+    const singleTitle = document.getElementById('singleTitle');
+    const codeValue = document.getElementById('codeValue');
+    const timerText = document.getElementById('timerText');
+    const progressBar = document.getElementById('progressBar');
+    const codeBox = document.getElementById('codeBox');
+    const toast = document.getElementById('toast');
+    const fileInput = document.getElementById('fileInput');
+    const clearBatchBtn = document.getElementById('clearBatchBtn');
+    const batchCount = document.getElementById('batchCount');
+    const accountList = document.getElementById('accountList');
+
+    let currentCode = '';
+    let batchAccounts = [];
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove('show'), 1500);
+    }
+
+    async function copyText(text) {
+      if (!text || text.includes('-')) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast('已复制验证码: ' + text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast('已复制验证码: ' + text);
+      }
+    }
+
+    codeBox.addEventListener('click', () => copyText(currentCode));
+
+    secretInput.addEventListener('input', () => {
+      const parsed = parseInput(secretInput.value);
+      if (parsed && parsed.algorithm) algSelect.value = parsed.algorithm;
+      if (parsed && parsed.digits) digitsSelect.value = String(parsed.digits);
+      if (parsed && parsed.period) periodInput.value = String(parsed.period);
+      tick();
+    });
+    algSelect.addEventListener('change', tick);
+    digitsSelect.addEventListener('change', tick);
+    periodInput.addEventListener('input', tick);
+
+    // Batch import from 本地 2FA 明文备份 (.txt)
+    fileInput.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      const uris = text.match(/otpauth:\/\/totp\/[^\s]+/gi) || [];
+      batchAccounts = [];
+      for (const u of uris) {
+        try {
+          const p = parseInput(u);
+          if (p && p.secret) {
+            const parts = (p.label || '').split(':');
+            batchAccounts.push({
+              label: parts[0] || 'Account',
+              issuer: parts.slice(1).join(':') || '',
+              secret: p.secret,
+              algorithm: p.algorithm || 'SHA-1',
+              digits: p.digits || 6,
+              period: p.period || 30
+            });
+          }
+        } catch {}
+      }
+      batchCount.textContent = `已加载 ${batchAccounts.length} 个账号`;
+      renderBatchSkeleton();
+      tick();
+      fileInput.value = '';
+    });
+
+    clearBatchBtn.addEventListener('click', () => {
+      batchAccounts = [];
+      batchCount.textContent = '';
+      accountList.innerHTML = '';
+    });
+
+    function renderBatchSkeleton() {
+      accountList.innerHTML = '';
+      batchAccounts.forEach((acc, idx) => {
+        const div = document.createElement('div');
+        div.className = 'account-item';
+        div.innerHTML = `
+          <div class="acc-label">${escapeHtml(acc.label)}</div>
+          <div class="acc-issuer">${escapeHtml(acc.issuer)}</div>
+          <div class="acc-code" id="acc-code-${idx}">------</div>
+          <div class="hint" id="acc-timer-${idx}" style="margin-top:4px;">--s</div>
+        `;
+        div.addEventListener('click', () => {
+          const code = document.getElementById(`acc-code-${idx}`).dataset.raw;
+          copyText(code);
+        });
+        accountList.appendChild(div);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    function formatOtp(otp) {
+      return otp.length === 6 ? otp.slice(0, 3) + ' ' + otp.slice(3) : otp;
+    }
+
+    async function tick() {
+      // Single mode
+      const raw = secretInput.value.trim();
+      if (!raw) {
+        singleError.textContent = '';
+        singleTitle.textContent = '等待输入密钥';
+        codeValue.textContent = '------';
+        timerText.textContent = '剩余 -- 秒';
+        progressBar.style.width = '0%';
+        currentCode = '';
+      } else {
+        try {
+          const parsed = parseInput(raw);
+          const period = Math.max(1, parseInt(periodInput.value, 10) || 30);
+          const digits = parseInt(digitsSelect.value, 10) || 6;
+          const algorithm = algSelect.value;
+          const { otp, remaining } = await generateTOTP(parsed.secret, { algorithm, digits, period });
+          singleError.textContent = '';
+          singleTitle.textContent = parsed.label ? `当前账号: ${parsed.label}` : '当前 2FA 验证码（点击复制）';
+          currentCode = otp;
+          codeValue.textContent = formatOtp(otp);
+          timerText.textContent = `剩余 ${remaining} 秒`;
+          const pct = (remaining / period) * 100;
+          progressBar.style.width = pct + '%';
+          progressBar.style.backgroundColor = remaining <= 5 ? 'var(--danger)' : remaining <= 10 ? 'var(--warn)' : 'var(--accent)';
+        } catch (err) {
+          singleError.textContent = err.message;
+          codeValue.textContent = '------';
+          currentCode = '';
+        }
+      }
+
+      // Batch mode
+      for (let i = 0; i < batchAccounts.length; i++) {
+        const acc = batchAccounts[i];
+        try {
+          const { otp, remaining } = await generateTOTP(acc.secret, acc);
+          const el = document.getElementById(`acc-code-${i}`);
+          const tm = document.getElementById(`acc-timer-${i}`);
+          if (el) {
+            el.textContent = formatOtp(otp);
+            el.dataset.raw = otp;
+          }
+          if (tm) tm.textContent = `剩余 ${remaining} 秒 · 点击复制`;
+        } catch {}
+      }
+    }
+
+    // Load from URL #hash if present
+    if (location.hash && location.hash.length > 1) {
+      secretInput.value = decodeURIComponent(location.hash.slice(1));
+    }
+
+    tick();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>
